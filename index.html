@@ -1517,6 +1517,15 @@ body{background:var(--bg);color:var(--ink);font-family:Manrope,system-ui,-apple-
 .tile:nth-child(even){translate:0 3vh}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition-duration:.01ms!important}}
 
+/* PIXEL CRAFT 2.0 — live-data states (journey status, problem lock, podium) */
+.tl-item.done .n-aura{opacity:.18}
+.tl-item.done .tl-label{opacity:.72}
+.tl-announce{margin-top:1.4rem;color:var(--ink-dim);font-size:.82rem;letter-spacing:.16em;text-transform:uppercase;text-align:center}
+.rv.is-locked{cursor:default}
+.rv.is-locked .rv__handle{pointer-events:none;opacity:.35;cursor:default}
+.pod-members{font-family:Manrope,sans-serif;font-weight:600;font-size:clamp(.6rem,1vw,.85rem);color:var(--ink-dim);text-align:center;letter-spacing:.04em;line-height:1.5}
+.pod-col.has-logo::before{background-image:var(--pod-img)}
+
 </style>
 </head>
 <body data-theme="all">
@@ -1902,6 +1911,7 @@ body{background:var(--bg);color:var(--ink);font-family:Manrope,system-ui,-apple-
   items.forEach(function (el, i) {
     function toggle() {
       if (!el.classList.contains('lit')) return;
+      if (el.dataset.pcStatus === 'active') return; // live stage stays lit+active
       var on = active !== i;
       items.forEach(function (o) { o.classList.remove('active'); o.setAttribute('aria-pressed', 'false'); });
       active = on ? i : -1;
@@ -2045,36 +2055,36 @@ body{background:var(--bg);color:var(--ink);font-family:Manrope,system-ui,-apple-
       gsap.fromTo($('.n-shock', nodes[i]), { scale: 0.6, opacity: 0.7 }, { scale: 2.8, opacity: 0, duration: 0.9, ease: 'power2.out', overwrite: true });
     };
 
-    function sync(p) {
-      var f = (p - A) / (B - A), top = -1;
+    /* PIXEL CRAFT 2.0 — status-driven journey (no scroll pin).
+       window.__pcJourneyApply(statuses) is called by src/modules/journey.js
+       with [{status,title}] in rail order. statusList feeds still() too. */
+    var statusList = null;
+    function applyStatus(list) {
+      statusList = list || null;
+      var litCount = 0;
       items.forEach(function (it, i) {
-        var on = f >= thr[i] - 0.002, was = it.classList.contains('lit');
-        if (on !== was) {
-          it.classList.toggle('lit', on);
-          if (on) flourish(i);
-          else if (i === 3) { tl.classList.remove('is-final'); gsap.set(flash, { opacity: 0 }); }
-        }
-        if (on) top = i;
+        var s = list && list[i] ? list[i] : { status: 'completed', title: '' };
+        var on = s.status !== 'upcoming';
+        var was = it.classList.contains('lit');
+        it.classList.toggle('lit', on);
+        it.classList.toggle('done', s.status === 'completed');
+        it.classList.toggle('active', s.status === 'active');
+        it.dataset.pcStatus = s.status;
+        it.setAttribute('aria-pressed', s.status === 'active' ? 'true' : 'false');
+        var lb = $('.tl-label', it);
+        if (lb && s.title) lb.textContent = s.title;
+        if (on && !was) flourish(i);
+        if (on) litCount = i + 1;
       });
-      if (top !== cur) { cur = top; ambient(); }
+      tl.classList.toggle('is-final', litCount === items.length);
+      tl.style.setProperty('--p', litCount / items.length);
+      cur = litCount - 1;
+      ambient();
     }
-
-    gsap.set(nodes, { scale: 0 });
-    gsap.set(labels, { opacity: 0, y: 16 });
-    var journey = gsap.timeline({
-      defaults: { ease: 'none' },
-      onUpdate: function () { sync(journey.progress()); },
-      scrollTrigger: { trigger: s6, pin: true, scrub: 1, start: 'top top', end: horiz ? '+=2400' : '+=1900', anticipatePin: 1, invalidateOnRefresh: true }
-    });
-    journey.to(tl, { '--p': 1, duration: B - A }, A);
-    items.forEach(function (it, i) {
-      var t = Math.max(0, A + (B - A) * thr[i] - 0.05);
-      journey.to(nodes[i], { scale: 1, duration: 0.06, ease: 'back.out(2.2)' }, t)
-             .to(labels[i], { opacity: 1, y: 0, duration: 0.06, ease: 'power2.out' }, t + 0.02);
-    });
-    journey.to({}, { duration: 0.0001 }, 0.9999);
-    sync(0);
+    window.__pcJourneyApply = applyStatus;
+    applyStatus(null); // static fallback until live data arrives: all lit
     ScrollTrigger.addEventListener('refresh', measure);
+    measure();
 
     /* Hover aura + mouse-following parallax (fine pointers only) */
     var undo = [];
@@ -2385,8 +2395,13 @@ body{background:var(--bg);color:var(--ink);font-family:Manrope,system-ui,-apple-
         });
       });
 
-      $$('.card').forEach(function (c) {
-        c.addEventListener('pointermove', function (e) {
+      // Delegated tilt — survives card-grid rebuilds by the live-data layer
+      ['#s3a .cards', '#s3b .cards'].forEach(function (sel) {
+        var wrap = $(sel);
+        if (!wrap) return;
+        wrap.addEventListener('pointermove', function (e) {
+          var c = e.target.closest('.card');
+          if (!c) return;
           var r = c.getBoundingClientRect();
           var px = (e.clientX - r.left) / r.width;
           var py = (e.clientY - r.top) / r.height;
@@ -2394,8 +2409,11 @@ body{background:var(--bg);color:var(--ink);font-family:Manrope,system-ui,-apple-
           c.style.setProperty('--mx', (px * 100) + '%');
           c.style.setProperty('--my', (py * 100) + '%');
         });
-        c.addEventListener('pointerleave', function () {
-          gsap.to(c, { rotateX: 0, rotateY: 0, duration: 0.8, ease: 'elastic.out(1, 0.5)' });
+        wrap.addEventListener('pointerout', function (e) {
+          var c = e.target.closest('.card');
+          if (c && !c.contains(e.relatedTarget)) {
+            gsap.to(c, { rotateX: 0, rotateY: 0, duration: 0.8, ease: 'elastic.out(1, 0.5)' });
+          }
         });
       });
 
@@ -2679,8 +2697,8 @@ body{background:var(--bg);color:var(--ink);font-family:Manrope,system-ui,-apple-
     gSteps: []    // optional numbered steps, e.g. ['Step one', 'Step two']
   };
 
-  /* Render the admin content into the panels */
-  (function renderContent(d) {
+  /* Render panel content — exposed for the live-data module (src/modules/problem.js) */
+  function renderContent(d) {
     document.querySelector('.rv__problem-badge').textContent   = d.pBadge;
     document.getElementById('rv-p-title').textContent          = d.pTitle;
     document.getElementById('rv-p-body').textContent           = d.pBody;
@@ -2715,7 +2733,18 @@ body{background:var(--bg);color:var(--ink);font-family:Manrope,system-ui,-apple-
       steps.appendChild(el);
     });
     steps.style.display = (d.gSteps || []).length ? '' : 'none';
-  })(PROBLEM_CONTENT);
+  }
+  renderContent(PROBLEM_CONTENT);
+
+  /* Live-data hooks: module calls these on lock/unlock/content updates */
+  window.__pcProblemRender = renderContent;
+  window.__pcProblemLock = function (locked) {
+    stage.classList.toggle('is-locked', !!locked);
+    var vp = veil ? veil.querySelector('p') : null;
+    if (vp) vp.textContent = locked ? 'Problem statement locked — stay tuned' : 'Drag left to discover';
+    if (locked) { set(0); stage.classList.remove('is-touched'); }
+  };
+  window.__pcProblemReset = function () { set(0); stage.classList.remove('is-touched'); };
 
   /* ---- reveal state: 0 = closed (handle left), 100 = fully revealed ---- */
   var at = 0;
@@ -2767,6 +2796,7 @@ body{background:var(--bg);color:var(--ink);font-family:Manrope,system-ui,-apple-
 
   /* ---- keyboard control ---- */
   handle.addEventListener('keydown', function (e) {
+    if (stage.classList.contains('is-locked')) return;
     var step = e.shiftKey ? 10 : 2;
     var v = null;
     if (e.key === 'ArrowLeft'  || e.key === 'ArrowUp')    v = at + step;
