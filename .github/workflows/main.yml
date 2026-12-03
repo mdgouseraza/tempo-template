@@ -1,4 +1,3 @@
-
 name: Deploy Pixel Craft Website
 
 on:
@@ -29,31 +28,25 @@ jobs:
 
       - name: Prepare website
         run: |
-          mkdir -p public/site public/assets public/resources
-          cp -R site/. public/site/
-          cp -R assets/. public/assets/
-          cp -R resources/. public/resources/
-
-          cat > public/index.html <<'EOF'
-          <!DOCTYPE html>
-          <html>
-            <head>
-              <meta charset="UTF-8">
-              <meta http-equiv="refresh" content="0; url=./site/complete.html">
-              <title>Pixel Craft</title>
-            </head>
-            <body>
-              <p>Redirecting to Pixel Craft...</p>
-              <script>
-                window.location.replace("./site/complete.html");
-              </script>
-            </body>
-          </html>
-          EOF
+          mkdir -p public
+          cp -R assets public/assets
+          cp -R resources public/resources
+          # Site files reference assets as ../assets and ../resources (repo layout).
+          # At the Pages root those would escape /tempo-template/, so rewrite them
+          # to plain relative paths that resolve inside the deployed site.
+          sed -e 's|\.\./assets/|assets/|g' -e 's|\.\./resources/|resources/|g' \
+            site/complete.html > public/index.html
+          # Fail the build if any parent-relative reference survived.
+          if grep -q '\.\./' public/index.html; then
+            echo "ERROR: unresolved ../ reference remains in index.html" >&2
+            exit 1
+          fi
+          echo "Prepared artifact:"; find public -type f | sort
 
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-artifact@v4
         with:
+          name: github-pages
           path: public
 
       - name: Deploy to GitHub Pages
