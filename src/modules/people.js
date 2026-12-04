@@ -59,34 +59,55 @@ const VOLUNTEER_BG = [
 ];
 const VOLUNTEER_FILTERS = ['', 'hue-rotate(90deg) contrast(1.2)', 'saturate(1.5)', 'contrast(1.3) brightness(1.1)'];
 
-// 12 base tiles + 12 marquee clones = 24 .tile nodes; clone i mirrors base i%12.
+function tileHTML(p, i) {
+  const num = String(i + 1).padStart(2, '0');
+  const bg = p && p.image_url ? p.image_url : VOLUNTEER_BG[i % VOLUNTEER_BG.length];
+  const filter = VOLUNTEER_FILTERS[i % VOLUNTEER_FILTERS.length];
+  const title = p ? (p.name || `VOLUNTEER ${num}`) : `VOLUNTEER ${num}`;
+  const desc = p
+    ? (p.detail || p.role_label || 'Volunteer profile — name and role to be announced.')
+    : 'Volunteer profile — name and role to be announced.';
+  return `<div class="tile" data-vol="${i}">
+  <img src="${esc(bg)}" class="tile-bg" alt="" decoding="async"${filter ? ` style="filter:${filter}"` : ''} onerror="this.style.display='none'">
+  <div class="tile-content"><p class="tile-tag">${num} &bull; Volunteer</p><h4 class="tile-title">${esc(title)}</h4><p class="tile-desc">${esc(desc)}</p></div>
+</div>`;
+}
+
+// Rebuilds the base tile set to exactly the published volunteer count, then
+// asks the marquee script to regenerate clones + loop tween. Works for any N.
 function renderVolunteers(volunteers) {
-  const tiles = document.querySelectorAll('#s5 .track .tile');
-  if (!tiles.length) return;
-  tiles.forEach((tile, idx) => {
-    const p = volunteers[idx % 12];
-    const num = String((idx % 12) + 1).padStart(2, '0');
-    const tag = tile.querySelector('.tile-tag');
-    const title = tile.querySelector('.tile-title');
-    const desc = tile.querySelector('.tile-desc');
-    const bg = tile.querySelector('.tile-bg');
-    if (tag) tag.textContent = `${num} • Volunteer`;
-    if (title) title.textContent = p ? (p.name || `VOLUNTEER ${num}`) : `VOLUNTEER ${num}`;
-    if (desc) desc.textContent = p ? (p.detail || p.role_label || 'Volunteer profile — name and role to be announced.') : 'Volunteer profile — name and role to be announced.';
-    if (bg && p && p.image_url) bg.src = p.image_url;
-  });
+  const section = document.getElementById('s5');
+  const track = section && section.querySelector('.track');
+  if (!track) return;
+  let empty = section.querySelector('.vol-empty');
+  if (!volunteers.length) {
+    track.style.display = 'none';
+    if (!empty) {
+      empty = document.createElement('div');
+      empty.className = 'vol-empty';
+      empty.style.cssText = 'text-align:center;color:var(--ink-dim);padding:5rem 1rem;font-size:.95rem;letter-spacing:.06em;';
+      empty.textContent = 'No volunteer profiles published yet.';
+      section.appendChild(empty);
+    }
+    return;
+  }
+  if (empty) empty.remove();
+  track.style.display = '';
+  track.innerHTML = volunteers.map((p, i) => tileHTML(p, i)).join('');
+  if (window.__pcMarqueeRebuild) window.__pcMarqueeRebuild();
 }
 
 export function hydratePeople(people) {
-  if (!people || !people.length) return; // keep static fallback
+  if (!people) return; // fetch failed — keep static fallback
   const byCat = (c) => people.filter((p) => p.category === c).sort((a, b) => a.sort_order - b.sort_order);
   const hod = byCat('hod')[0];
   if (hod) renderHod(hod);
   const faculty = byCat('faculty');
   const students = byCat('student');
   const volunteers = byCat('volunteer');
-  if (faculty.length) renderGrid('#s3a', faculty, 'faculty');
-  if (students.length) renderGrid('#s3b', students, 'student');
-  if (volunteers.length) renderVolunteers(volunteers);
+  // Empty category → centre card only; deleted records disappear cleanly.
+  renderGrid('#s3a', faculty, 'faculty');
+  renderGrid('#s3b', students, 'student');
+  renderVolunteers(volunteers);
   if (window.gsap && window.ScrollTrigger) ScrollTrigger.refresh();
 }

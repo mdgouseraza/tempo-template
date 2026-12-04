@@ -89,7 +89,13 @@ export async function replaceAssetFile(asset, file) {
     filename: file.name, mime_type: file.type, size_bytes: file.size,
     width: null, height: null,
   });
-  // remove the temp row created by uploadAsset and the old object
+  if (upd.error) {
+    // keep the original asset + file intact; clean up only the new upload
+    await api.remove('media_assets', up.data.id);
+    await db().storage.from(BUCKET).remove([up.data.storage_path]);
+    return { error: upd.error };
+  }
+  // swap succeeded — remove the temp row and the old storage object
   await api.remove('media_assets', up.data.id);
   await db().storage.from(BUCKET).remove([oldPath]);
   return upd;

@@ -168,7 +168,8 @@ function teamForm(team, defaultRank, assetById, refresh, existingMembers = []) {
         if (m.id) {
           await api.update('champion_members', m.id, { name: m.name.trim(), sort_order: i + 1 });
         } else {
-          await supabase.from('champion_members').insert({ team_id: teamId, name: m.name.trim(), sort_order: i + 1 });
+          const ins = await supabase.from('champion_members').insert({ team_id: teamId, name: m.name.trim(), sort_order: i + 1 });
+          if (ins.error) throw ins.error;
         }
       }
 

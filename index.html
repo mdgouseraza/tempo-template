@@ -1525,6 +1525,9 @@ body{background:var(--bg);color:var(--ink);font-family:Manrope,system-ui,-apple-
 .rv.is-locked .rv__handle{pointer-events:none;opacity:.35;cursor:default}
 .pod-members{font-family:Manrope,sans-serif;font-weight:600;font-size:clamp(.6rem,1vw,.85rem);color:var(--ink-dim);text-align:center;letter-spacing:.04em;line-height:1.5}
 .pod-col.has-logo::before{background-image:var(--pod-img)}
+/* ranks 4+ — neutral podium column so any team count renders correctly */
+.pod-col:nth-child(n+4){height:38%;background:linear-gradient(180deg,rgba(139,92,246,.22),rgba(6,2,7,.9));border:1px solid rgba(255,255,255,.28)}
+.pod-col:nth-child(n+4)::before{border-color:rgba(255,255,255,.45)}
 
 </style>
 </head>
@@ -2143,39 +2146,58 @@ body{background:var(--bg);color:var(--ink);font-family:Manrope,system-ui,-apple-
 
   var mm = gsap.matchMedia();
 
-  mm.add('(prefers-reduced-motion: no-preference)', function () {
-    // Infinite marquee: duplicate the 12-card sequence once so the loop wraps
-    // seamlessly — card 13 is an exact clone of card 01 in the same flex flow.
-    tiles.forEach(function (tile) { tr.appendChild(tile.cloneNode(true)); });
-    tiles = $$('.tile'); // 24 tiles now
+  /* PIXEL CRAFT 2.0 — rebuildable marquee.
+     buildMarquee() clones whatever base .tile count currently exists, so the
+     live-data layer can change the volunteer count and call
+     window.__pcMarqueeRebuild() without duplicating tweens or triggers. */
+  var entered = false, didEnterFx = false, move = null;
 
-    // One-loop distance measured from real layout (card 13 start minus card 01
-    // start), so it stays correct at any viewport width, gap or font loading.
-    var loopDist = tiles[12].offsetLeft - tiles[0].offsetLeft;
-    var loopDur = loopDist / 90; // steady ~90px/s drift; duration follows distance
+  function killTileTweens() {
+    $$('.tile-bg', tr).forEach(function (img) { gsap.killTweensOf(img); });
+  }
 
-    // Continuous auto-scroll, independent of vertical scroll position.
-    // Paused until the section first enters view so card 01 is the opener.
-    var move = gsap.to(tr, {
-      x: -loopDist, ease: 'none', duration: loopDur, repeat: -1, paused: true
+  function buildMarquee() {
+    if (move) { move.kill(); move = null; }
+    $$('.tile[data-clone]', tr).forEach(function (t) { t.remove(); });
+    var base = $$('.tile:not([data-clone])');
+    var n = base.length;
+    if (!n) return;
+    base.forEach(function (tile) {
+      var c = tile.cloneNode(true);
+      c.setAttribute('data-clone', '');
+      tr.appendChild(c);
     });
+    var all = $$('.tile');
+    // One-loop distance measured from real layout (first clone start minus
+    // first base start) — correct at any count, width, gap or font loading.
+    var loopDist = all[n].offsetLeft - all[0].offsetLeft;
+    var loopDur = loopDist / 90; // steady ~90px/s drift; duration follows distance
+    move = gsap.to(tr, { x: -loopDist, ease: 'none', duration: loopDur, repeat: -1, paused: true });
+    if (entered) move.play();
+    killTileTweens();
+    $$('.tile-bg', tr).forEach(function (img) {
+      gsap.fromTo(img, { xPercent: -5 }, {
+        xPercent: 5, duration: loopDur, ease: 'sine.inOut',
+        repeat: -1, yoyo: true
+      });
+    });
+  }
+  window.__pcMarqueeRebuild = buildMarquee;
+
+  mm.add('(prefers-reduced-motion: no-preference)', function () {
+    buildMarquee();
 
     ScrollTrigger.create({
       trigger: s5, start: 'top 75%', once: true,
       onEnter: function () {
-        move.play();
-        // soft entrance cascade as the cards come into view
-        gsap.from(tiles, {
+        entered = true;
+        if (move) move.play();
+        if (didEnterFx) return; // entrance cascade runs once only
+        didEnterFx = true;
+        gsap.from($$('.tile'), {
           opacity: 0, scale: 0.92, y: 30, duration: 0.7, ease: 'power3.out',
           stagger: 0.05,
           scrollTrigger: { trigger: s5, start: 'top 75%', toggleActions: 'play none none reverse' }
-        });
-        // gentle image parallax — continuous drift, loosely synced to the loop
-        $$('.tile-bg', tr).forEach(function (img) {
-          gsap.fromTo(img, { xPercent: -5 }, {
-            xPercent: 5, duration: loopDur, ease: 'sine.inOut',
-            repeat: -1, yoyo: true
-          });
         });
       }
     });
