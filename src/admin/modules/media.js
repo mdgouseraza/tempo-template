@@ -8,7 +8,7 @@ const DIR_LABEL = { hod: 'HOD', faculty: 'Faculty', students: 'Students', volunt
 
 export async function renderMedia(root) {
   loading(root);
-  const [{ data: assets, error }] = await supabase.from('media_assets').select('*').order('created_at', { ascending: false });
+  const { data: assets, error } = await supabase.from('media_assets').select('*').order('created_at', { ascending: false });
   if (error) { errBox(root, 'Failed to load media: ' + error.message, () => renderMedia(root)); return; }
 
   const search = textInput('', { type: 'search', placeholder: 'Search filename or path…' });

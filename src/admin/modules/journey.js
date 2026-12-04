@@ -32,13 +32,15 @@ export async function renderJourney(root) {
     const statusEl = el('div', { class: 'login-err' });
     const saveBtn = el('button', { class: 'btn sm primary', type: 'submit' }, 'Save');
 
+    const titleF = field('Stage title', titleI); titleF.classList.add('full');
+    const annF = field('Announcement', annI, 'Shown on the public journey'); annF.classList.add('full');
     const card = el('div', { class: 'stage-card' },
       el('div', { class: 'ord' }, String(r.sort_order).padStart(2, '0')),
       el('div', { class: 'fields' },
-        field('Stage title', titleI),
+        titleF,
         field('Status', statusSel),
-        field('Announcement', annI, 'Shown on the public journey'),
-        field('Publish', pubSel)),
+        field('Publish', pubSel),
+        annF),
       el('div', { style: 'display:flex;flex-direction:column;gap:.5rem;min-width:150px' },
         pubPill(r.is_published),
         pillFor(r.status),
@@ -61,19 +63,31 @@ export async function renderJourney(root) {
     saveBtn.onclick = async () => {
       saveBtn.disabled = true; saveBtn.innerHTML = '<span class="spinner"></span>';
       statusEl.textContent = ''; statusEl.style.color = '';
-      const { error } = await api.update('event_rounds', r.id, {
-        title: titleI.value.trim() || r.title,
-        announcement: annI.value.trim() || null,
-        status: statusSel.value,
-        is_published: pubSel.value === 'true',
-      });
-      if (error) {
-        statusEl.textContent = error.message; statusEl.style.color = 'var(--red)';
+      // 'active' is only ever set through the atomic set_active_round RPC —
+    // a direct UPDATE collides with the single-active partial unique index.
+    const wantsActive = statusSel.value === 'active';
+    const patch = {
+      title: titleI.value.trim() || r.title,
+      announcement: annI.value.trim() || null,
+      is_published: pubSel.value === 'true',
+    };
+    if (!wantsActive) patch.status = statusSel.value;
+    const { error } = await api.update('event_rounds', r.id, patch);
+    if (error) {
+      statusEl.textContent = error.message; statusEl.style.color = 'var(--red)';
+      saveBtn.disabled = false; saveBtn.textContent = 'Save';
+      return;
+    }
+    if (wantsActive && r.status !== 'active') {
+      const { error: rpcErr } = await api.rpc('set_active_round', { p_slug: r.slug });
+      if (rpcErr) {
+        statusEl.textContent = rpcErr.message; statusEl.style.color = 'var(--red)';
         saveBtn.disabled = false; saveBtn.textContent = 'Save';
         return;
       }
-      toast(`${r.title} saved`, 'ok');
-      renderJourney(root);
+    }
+    toast(`${r.title} saved`, 'ok');
+    renderJourney(root);
     };
 
     card.appendChild(statusEl);

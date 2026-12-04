@@ -118,6 +118,8 @@ tr:hover td{background:rgba(255,255,255,.02)}
 .stage-card .ord{font-family:'Unbounded',sans-serif;font-size:1.5rem;color:var(--faint);min-width:2rem}
 .stage-card .fields{flex:1;min-width:240px;display:grid;grid-template-columns:1fr 1fr;gap:.7rem}
 .stage-card .fields .full{grid-column:1/-1}
+.stage-card>.login-err{flex:0 0 100%;margin:0}
+.stage-card>.btn-row{flex:0 0 auto}
 @media(max-width:700px){.stage-card .fields{grid-template-columns:1fr}}
 
 /* problem preview */
